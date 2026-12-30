@@ -29,6 +29,8 @@
 - `skip_when_both_empty`：当用户与群组均为空时跳过
 - `enabled_itemtypes`：启用的资产类型列表
 - `enable_logging`：启用日志记录
+- `respect_locked_fields`（默认开启）：尊重 `glpi_lockedfields` 中 `groups_id` 字段锁，命中时跳过覆盖，与 TicketSync 保管群组口径一致
+- `protected_group_ids`（可选）：受保护的保管群组 ID 白名单（逗号分隔），命中时跳过覆盖并记录 `skip_group_protected` 日志
 
 ## 日志
 - 当启用 `enable_logging` 时，插件会通过 `Toolbox::logInFile('autogroupfromuser', ...)` 写入日志
@@ -43,7 +45,7 @@
 | 10.x | ✅ 兼容 |
 
 ## 版本
-- 当前版本：`1.0.2`
+- 当前版本：`1.1.0`
 - 变更日志：见 `CHANGELOG.md`
 
 ## 许可与作者
@@ -67,3 +69,4 @@
 - 如果用户没有默认分组或为空：按配置可能跳过或不触发
 - 如果资产已存在群组：默认不覆盖（可通过配置 `trigger_when_group_empty` 控制）
 - 多资产类型选择：在配置页勾选需要的类型即可
+- 资产群组已上锁或属于受保护保管群组：插件会跳过覆盖并写入 `skip_group_protected` 日志，避免与保管群组规则互相竞争

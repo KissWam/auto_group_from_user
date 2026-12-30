@@ -33,7 +33,9 @@ function autogroupfromuser_get_config() {
         'trigger_when_user_changed' => 1,
         'skip_when_both_empty' => 1,
         'enabled_itemtypes' => autogroupfromuser_supported_itemtypes(),
-        'enable_logging' => 1
+        'enable_logging' => 1,
+        'respect_locked_fields' => 1,
+        'protected_group_ids' => []
     ];
     $cfg = $defaults;
     if (class_exists('Config')) {
@@ -47,6 +49,9 @@ function autogroupfromuser_get_config() {
                     } else {
                         $cfg[$k] = array_filter(array_map('trim', explode(',', (string)$vals[$k])));
                     }
+                } elseif ($k === 'protected_group_ids') {
+                    $raw = is_array($vals[$k]) ? $vals[$k] : explode(',', (string)$vals[$k]);
+                    $cfg[$k] = array_values(array_filter(array_map('intval', $raw)));
                 } else {
                     $cfg[$k] = (int)$vals[$k];
                 }
@@ -54,6 +59,41 @@ function autogroupfromuser_get_config() {
         }
     }
     return $cfg;
+}
+
+/**
+ * 判断资产当前群组是否受保护（字段锁或保管群组白名单）。
+ * 与 aiagent TicketSync::isLocked() 同口径：glpi_lockedfields 存在行即视为锁定。
+ *
+ * @return string|null 'locked' | 'protected_group' | null
+ */
+function autogroupfromuser_group_protection(CommonDBTM $item, $current_group_id, array $cfg) {
+    global $DB;
+    $itemtype = get_class($item);
+    $items_id = (int)$item->getID();
+
+    if (!empty($cfg['respect_locked_fields']) && $items_id > 0 && $DB->tableExists('glpi_lockedfields')) {
+        $locked = $DB->request([
+            'SELECT' => ['id'],
+            'FROM'   => 'glpi_lockedfields',
+            'WHERE'  => [
+                'itemtype' => $itemtype,
+                'items_id' => $items_id,
+                'field'    => 'groups_id'
+            ],
+            'LIMIT'  => 1
+        ]);
+        foreach ($locked as $row) {
+            return 'locked';
+        }
+    }
+
+    if ((int)$current_group_id > 0
+        && in_array((int)$current_group_id, (array)$cfg['protected_group_ids'], true)) {
+        return 'protected_group';
+    }
+
+    return null;
 }
 function autogroupfromuser_itemtype_enabled($item, $cfg) {
     $type = get_class($item);
@@ -119,11 +159,21 @@ function plugin_autogroupfromuser_apply(CommonDBTM $item, $op) {
         $current_group_id = (int)$item->fields['groups_id'];
     }
     if ($op === 'update' && $cfg['trigger_when_user_changed'] && $existing_users_id !== $users_id && $users_id > 0) {
+        $protection = autogroupfromuser_group_protection($item, $current_group_id, $cfg);
+        if ($protection !== null) {
+            autogroupfromuser_log('skip_group_protected', ['op' => $op, 'itemid' => (int)$item->getID(), 'reason' => $protection, 'prev_user' => $existing_users_id, 'users_id' => $users_id, 'group_id' => $default_group_id]);
+            return true;
+        }
         $item->input['groups_id'] = $default_group_id;
         autogroupfromuser_log('cfg_trigger_user_changed_set_group', ['itemid' => (int)$item->getID(), 'prev_user' => $existing_users_id, 'users_id' => $users_id, 'group_id' => $default_group_id]);
         return true;
     }
     if ($cfg['trigger_when_group_empty'] && $current_group_id <= 0) {
+        $protection = autogroupfromuser_group_protection($item, $current_group_id, $cfg);
+        if ($protection !== null) {
+            autogroupfromuser_log('skip_group_protected', ['op' => $op, 'itemid' => (int)$item->getID(), 'reason' => $protection, 'users_id' => $users_id, 'group_id' => $default_group_id]);
+            return true;
+        }
         $item->input['groups_id'] = $default_group_id;
         autogroupfromuser_log('cfg_trigger_group_empty_set_group', ['op' => $op, 'itemid' => (int)$item->getID(), 'users_id' => $users_id, 'group_id' => $default_group_id]);
     } else {

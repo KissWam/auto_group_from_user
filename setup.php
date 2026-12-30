@@ -1,7 +1,7 @@
 <?php
 require_once __DIR__ . '/hook.php';
 
-define('PLUGIN_AUTOGROUPFROMUSER_VERSION', '1.0.2');
+define('PLUGIN_AUTOGROUPFROMUSER_VERSION', '1.1.0');
 
 function plugin_version_autogroupfromuser() {
    return [
